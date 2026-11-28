@@ -3,7 +3,8 @@
 import React, { useState } from 'react';
 import { Printer } from 'lucide-react';
 import { Dot, Tag } from '../ui';
-import { DEFAULT_CATEGORY, money, fmtDate, monthLabel, matchesMonth, isRecurring, entryInMonth, cardFinder, shownDate, installmentProgress } from '../../lib/ledger';
+import { DEFAULT_CATEGORY, money, fmtDate, monthLabel, matchesMonth, isRecurring, entryInMonth, cardFinder, shownDate, installmentProgress, isPayee, entryInInvoice, sumAmounts, invoiceName } from '../../lib/ledger';
+import { CARD_COLORS, cardColorKey } from '../../lib/theme';
 
 export function CategorySummarySection({ cards, cardTransactions, otherExpenses, filterPerson, selectedMonth, categoryColors }) {
   const cardOf = cardFinder(cards);
@@ -44,6 +45,62 @@ export function CategorySummarySection({ cards, cardTransactions, otherExpenses,
               </div>
             );
           })}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// Quanto cada pessoa gastou em cada cartão no mês (a fatura do cartão, que
+// respeita o dia de fechamento). Só cartões de crédito; pessoas a pagar ficam fora.
+export function CardSpendSection({ cards, people, cardTransactions, filterPerson, selectedMonth, personColor }) {
+  const shownPeople = people.filter(p => filterPerson === 'all' || p.id === filterPerson);
+  const rows = cards.filter(c => !isPayee(c)).map(card => {
+    const inInvoice = cardTransactions.filter(t => entryInInvoice(card, t, selectedMonth));
+    const byPerson = shownPeople
+      .map(p => ({ person: p, total: sumAmounts(inInvoice.filter(t => t.personId === p.id)) }))
+      .filter(x => x.total > 0)
+      .sort((a, b) => b.total - a.total);
+    return { card, byPerson, total: byPerson.reduce((s, x) => s + x.total, 0) };
+  }).filter(r => r.total > 0);
+  const cardColor = c => CARD_COLORS[cardColorKey(c)]?.gradient[0] || 'var(--accent)';
+
+  return (
+    <section className="panel">
+      <h2 className="display section-title" style={{ marginBottom: '0.3rem' }}>Gastos por cartão</h2>
+      <p className="hint" style={{ marginBottom: '1rem' }}>Quanto cada pessoa gastou em cada cartão em {monthLabel(selectedMonth)}.</p>
+      {rows.length === 0 ? (
+        <p className="muted">Nenhum gasto no cartão neste mês.</p>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1.2rem' }}>
+          {rows.map(({ card, byPerson, total }) => (
+            <div key={card.id}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem', marginBottom: '0.45rem', flexWrap: 'wrap' }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontWeight: 600 }}>
+                  <span aria-hidden="true" style={{ width: 14, height: 10, borderRadius: 2, background: cardColor(card), flexShrink: 0 }} />
+                  {card.name}
+                  <span className="hint" style={{ fontWeight: 400 }}>fatura de {invoiceName(card, selectedMonth)}</span>
+                </span>
+                <span className="mono" style={{ fontWeight: 600 }}>{money(total)}</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                {byPerson.map(({ person, total: v }) => {
+                  const pct = total > 0 ? (v / total) * 100 : 0;
+                  return (
+                    <div key={person.id}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem', fontSize: '0.82rem', marginBottom: '0.2rem' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}><Dot color={personColor(person.id)} />{person.name}</span>
+                        <span className="mono" style={{ color: 'var(--text-dim)' }}>{money(v)} <span style={{ color: 'var(--text-muted)' }}>({pct.toFixed(0)}%)</span></span>
+                      </div>
+                      <div style={{ height: 6, background: 'var(--border)', borderRadius: 3, overflow: 'hidden' }}>
+                        <div style={{ height: '100%', width: `${pct}%`, background: personColor(person.id), borderRadius: 3 }} />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </section>
