@@ -2,8 +2,8 @@
 
 import React, { useState } from 'react';
 import { Printer } from 'lucide-react';
-import { Dot } from '../ui';
-import { DEFAULT_CATEGORY, money, fmtDate, monthLabel, matchesMonth, isRecurring, entryInMonth, cardFinder } from '../../lib/ledger';
+import { Dot, Tag } from '../ui';
+import { DEFAULT_CATEGORY, money, fmtDate, monthLabel, matchesMonth, isRecurring, entryInMonth, cardFinder, shownDate, installmentProgress } from '../../lib/ledger';
 
 export function CategorySummarySection({ cards, cardTransactions, otherExpenses, filterPerson, selectedMonth, categoryColors }) {
   const cardOf = cardFinder(cards);
@@ -106,15 +106,20 @@ export function ReportSection({ people, cards, cardTransactions, otherExpenses, 
     return c.kind === 'payee' ? `Devo a ${c.name}` : `Cartão ${c.name}`;
   }
 
+  // Cada gasto do mês com o tipo (à vista, parcela, fixo) e, nas parcelas,
+  // quantas da compra já foram pagas e quanto falta pagar.
   function movementsFor(personId) {
     const cardMoves = cardTransactions
       .filter(t => t.personId === personId && entryInMonth(t, selectedMonth, cardOf))
-      .map(t => ({ ...t, source: cardName(t.cardId) }));
+      .map(t => ({ ...t, source: cardName(t.cardId), progress: installmentProgress(t, cardTransactions, cardOf) }));
     const otherMoves = otherExpenses
       .filter(t => t.personId === personId && matchesMonth(t, selectedMonth))
-      .map(t => ({ ...t, source: isRecurring(t) ? 'Gasto fixo' : 'Outro gasto' }));
-    return [...cardMoves, ...otherMoves].sort((a, b) => (a.date < b.date ? 1 : -1));
+      .map(t => ({ ...t, source: 'Fora do cartão', progress: installmentProgress(t, otherExpenses, cardOf) }));
+    return [...cardMoves, ...otherMoves]
+      .map(t => ({ ...t, shown: shownDate(t, selectedMonth, t.cardId ? cardOf(t.cardId) : null) }))
+      .sort((a, b) => (a.shown < b.shown ? 1 : -1));
   }
+  const kindOf = m => (isRecurring(m) ? 'Fixo' : m.installmentTotal > 1 ? `Parcela ${m.installmentNumber}/${m.installmentTotal}` : 'À vista');
 
   const targets = target === 'all' ? people : people.filter(p => p.id === target);
   const grandTotals = targets.reduce((acc, p) => {
@@ -149,6 +154,10 @@ export function ReportSection({ people, cards, cardTransactions, otherExpenses, 
 
           {targets.map(p => {
             const moves = movementsFor(p.id);
+            // Quanto ainda falta pagar das compras parceladas que aparecem no mês
+            // (cada compra uma vez, mesmo com duas parcelas no mês).
+            const openByPurchase = new Map(moves.filter(m => m.progress).map(m => [m.installmentGroupId || m.id, m.progress.openAmount]));
+            const openInstallments = [...openByPurchase.values()].reduce((s, v) => s + v, 0);
             const { total } = personTotal(p.id, selectedMonth);
             const remaining = (Number(p.salary) || 0) - total;
             return (
@@ -170,14 +179,30 @@ export function ReportSection({ people, cards, cardTransactions, otherExpenses, 
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column' }}>
                     {moves.map(m => (
-                      <div key={m.id} style={{ display: 'flex', gap: '0.6rem', fontSize: '0.82rem', padding: '0.3rem 0', borderBottom: '1px solid var(--border)', flexWrap: 'wrap' }}>
-                        <span className="mono" style={{ color: 'var(--text-muted)', width: 50 }}>{fmtDate(m.date)}</span>
+                      <div key={m.id} style={{ display: 'flex', gap: '0.6rem', fontSize: '0.82rem', padding: '0.35rem 0', borderBottom: '1px solid var(--border)', flexWrap: 'wrap', alignItems: 'baseline' }}>
+                        <span className="mono" style={{ color: 'var(--text-muted)', width: 50 }}>{fmtDate(m.shown)}</span>
                         <span style={{ color: 'var(--text-muted)', width: 130, flexShrink: 0 }}>{m.source}</span>
-                        <span style={{ flex: 1, minWidth: 100 }}>{m.description}</span>
+                        <span style={{ flex: 1, minWidth: 140, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: '0.4rem', flexWrap: 'wrap' }}>
+                            {m.description}
+                            <Tag tone={isRecurring(m) ? 'accent' : m.installmentTotal > 1 ? 'info' : 'neutral'} mono={m.installmentTotal > 1}>{kindOf(m)}</Tag>
+                          </span>
+                          {m.progress && (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                              {m.progress.paid} {m.progress.paid === 1 ? 'paga' : 'pagas'} · {m.progress.open} a pagar
+                              {m.progress.open > 0 && <> (faltam <span className="mono">{money(m.progress.openAmount)}</span>)</>}
+                            </span>
+                          )}
+                        </span>
                         <span className="mono">{money(m.amount)}</span>
                       </div>
                     ))}
                   </div>
+                )}
+                {openInstallments > 0 && (
+                  <p className="hint" style={{ marginTop: '0.4rem' }}>
+                    Ainda falta pagar <strong className="mono">{money(openInstallments)}</strong> das compras parceladas acima (incluindo as parcelas deste mês que não foram pagas).
+                  </p>
                 )}
               </div>
             );
