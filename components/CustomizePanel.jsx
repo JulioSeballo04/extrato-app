@@ -12,6 +12,7 @@ export const SECTIONS = [
   { key: 'calendar', label: 'Calendário de contas' },
   { key: 'payments', label: 'Crédito x débito' },
   { key: 'categories', label: 'Gastos por categoria' },
+  { key: 'byCard', label: 'Gastos por cartão' },
   { key: 'summary', label: 'Resumo por pessoa' },
   { key: 'people', label: 'Pessoas & salários' },
   { key: 'report', label: 'Relatório' },

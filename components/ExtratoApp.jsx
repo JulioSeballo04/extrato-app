@@ -23,7 +23,7 @@ import OtherExpensesSection, { NewGroupButton } from './sections/OtherExpenses';
 import { PaymentsSection } from './sections/Payments';
 import { EntryForm, PersonChip } from './sections/Entries';
 import { CalendarSection, BillsPanel } from './sections/Calendar';
-import { CategorySummarySection, SummarySection, ReportSection } from './sections/Reports';
+import { CategorySummarySection, CardSpendSection, SummarySection, ReportSection } from './sections/Reports';
 import { Onboarding, WhoAreYou } from './sections/Overview';
 
 const VISIBLE_SECTIONS_KEY = 'gestor-de-gastos:secoes-visiveis';
@@ -890,12 +890,18 @@ export default function ExtratoApp({ spacesApi }) {
           />
         )}
 
-        {hasEntries && (show('categories') || show('summary')) && (
+        {hasEntries && (show('categories') || show('byCard') || show('summary')) && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '2rem', alignItems: 'start' }}>
             {show('categories') && (
               <CategorySummarySection
                 cards={cards} cardTransactions={cardTransactions} otherExpenses={otherExpenses}
                 filterPerson={filterPerson} selectedMonth={selectedMonth} categoryColors={pal.people}
+              />
+            )}
+            {show('byCard') && (
+              <CardSpendSection
+                cards={cards} people={people} cardTransactions={cardTransactions}
+                filterPerson={filterPerson} selectedMonth={selectedMonth} personColor={personColor}
               />
             )}
             {show('summary') && (
