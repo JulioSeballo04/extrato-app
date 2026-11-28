@@ -9,7 +9,7 @@ import { BRAND } from '../lib/brand';
 import { PALETTES, AUTO_PALETTE, DEFAULT_PALETTE, resolvePaletteKey, paletteVars, writeCachedPalette, systemPrefersDark } from '../lib/theme';
 import {
   DEFAULT_CATEGORY, money, monthLabel, capitalize, currentMonth, shiftMonth, monthsLaterDate, isRecurring, isPaidIn,
-  isInvoicePaid, parseDueDay, sumAmounts, buildMonthBills, isPayee, DEFAULT_GROUP, groupOf, parseTarget, methodLabel, splitAmount, splitByWeights, purchasePlan, entriesInScope, dueDateIn, entryInMonth, cardFinder, entryMonthOf, invoiceName,
+  isInvoicePaid, parseDueDay, sumAmounts, buildMonthBills, isPayee, DEFAULT_GROUP, groupOf, parseTarget, methodLabel, splitAmount, splitByWeights, purchasePlan, entriesInScope, dueDateIn, entryInMonth, cardFinder, entryMonthOf, invoiceName, chargeDateIn,
 } from '../lib/ledger';
 import { APP_CSS } from './appStyles';
 import { Toast } from './ui';
@@ -397,9 +397,57 @@ export default function ExtratoApp({ spacesApi }) {
   // (as regras não deixam gravar um lançamento em nome de outra pessoa).
   const ownAuthor = x => (x.createdBy && x.createdBy !== user?.uid ? { ...x, createdBy: undefined } : x);
 
+  // Mês da cobrança do fixo que aparece no mês exibido. No cartão com fechamento,
+  // a fatura de outubro pode ter a cobrança de 29/09: é ela que sai.
+  const chargeMonthOf = item => (item.cardId ? chargeDateIn(item, selectedMonth, cardOf(item.cardId)).slice(0, 7) : selectedMonth);
+
+  // Fixo "só neste mês": as partes valem até o mês anterior e voltam no
+  // seguinte (com o mesmo dia e o vínculo de divisão novo, só entre elas). Se o
+  // fixo começa neste mês, ele só passa a começar no seguinte.
+  function skipFixedMonth(coll, item) {
+    const month = chargeMonthOf(item);
+    const after = shiftMonth(month, 1);
+    const parts = fixedParts(coll, item);
+    const newSplitId = parts.length > 1 ? newId() : undefined;
+    const created = [];
+    const removed = [];
+    for (const x of parts) {
+      const lastOnly = x.endMonth && x.endMonth <= month; // não há meses depois deste
+      const day = dueDateIn(x, after).slice(8, 10);
+      const keptPaid = x.paidMonths ? { paidMonths: x.paidMonths.filter(m => m >= after) } : {};
+      if (x.date.slice(0, 7) >= month) {
+        if (lastOnly) removed.push(x);
+        else write(store.update(coll, x, { date: `${after}-${day}`, ...keptPaid }));
+        continue;
+      }
+      write(store.update(coll, x, { endMonth: shiftMonth(month, -1) }));
+      if (lastOnly) continue;
+      const { coll: _c, ...rest } = x;
+      const next = {
+        ...rest, ...keptPaid, id: newId(), createdBy: user?.uid, date: `${after}-${day}`, paid: false,
+        ...(newSplitId ? { splitGroupId: newSplitId } : {}),
+      };
+      created.push(next);
+      write(store.set(coll, next.id, next));
+    }
+    if (removed.length) write(store.removeMany(removed.map(x => [coll, x.id])));
+    setToast({
+      text: `“${item.description}” apagado só em ${monthLabel(month)}.`,
+      // Regrava as partes como estavam e tira as criadas para os meses seguintes.
+      action: {
+        label: 'Desfazer',
+        run: () => {
+          write(store.setMany(coll, parts.map(ownAuthor)));
+          if (created.length) write(store.removeMany(created.map(x => [coll, x.id])));
+        },
+      },
+    });
+  }
+
   function removeEntry(coll, item, scope = 'one') {
+    if (scope === 'month') { skipFixedMonth(coll, item); return; }
     if (scope === 'from') {
-      const endMonth = shiftMonth(selectedMonth, -1);
+      const endMonth = shiftMonth(chargeMonthOf(item), -1);
       const parts = fixedParts(coll, item);
       for (const x of parts) write(store.update(coll, x, { endMonth }));
       setToast({
