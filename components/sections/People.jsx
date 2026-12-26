@@ -3,12 +3,15 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Dot, MoneyInput } from '../ui';
-import { money, parseAmount, amountInput, entriesNote } from '../../lib/ledger';
+import { money, parseAmount, amountInput, entriesNote, COPY_MODES } from '../../lib/ledger';
 
-export default function PeopleSection({ people, onAdd, onRemove, onSalary, personColor, readOnly, entryCount, formOpen, setFormOpen, meId, memberLabel, shared, onLinkMe }) {
+export default function PeopleSection({ people, onAdd, copyCount, onRemove, onSalary, personColor, readOnly, entryCount, formOpen, setFormOpen, meId, memberLabel, shared, onLinkMe }) {
   const [name, setName] = useState('');
   const [salary, setSalary] = useState('');
   const [error, setError] = useState('');
+  // "Copiar gastos de": pessoa de onde copiar ('' = ninguém) e o que copiar.
+  const [copyFrom, setCopyFrom] = useState('');
+  const [copyMode, setCopyMode] = useState('fixed');
   const [confirmId, setConfirmId] = useState(null);
   // Sem ninguém cadastrado, o formulário já aparece aberto.
   const showForm = !readOnly && (formOpen || people.length === 0);
@@ -16,8 +19,8 @@ export default function PeopleSection({ people, onAdd, onRemove, onSalary, perso
   function submit(e) {
     e.preventDefault();
     if (!name.trim()) { setError('Digite o nome.'); return; }
-    onAdd(name.trim(), parseAmount(salary));
-    setName(''); setSalary(''); setError(''); setFormOpen(false);
+    onAdd(name.trim(), parseAmount(salary), copyFrom ? { from: copyFrom, mode: copyMode } : null);
+    setName(''); setSalary(''); setError(''); setCopyFrom(''); setCopyMode('fixed'); setFormOpen(false);
   }
 
   return (
@@ -82,6 +85,31 @@ export default function PeopleSection({ people, onAdd, onRemove, onSalary, perso
           <MoneyInput value={salary} onChange={setSalary} aria-label="Salário (opcional)" title="Salário (opcional)" style={{ flex: '0 1 170px' }} />
           <button type="submit" className="primary">Adicionar</button>
           {error && <span style={{ color: 'var(--danger)', fontSize: '0.8rem', flexBasis: '100%' }}>{error}</span>}
+          {people.length > 0 && copyCount && (
+            <div style={{ flexBasis: '100%', display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
+              <label className="label-sm" style={{ flexWrap: 'wrap' }}>
+                Copiar gastos de
+                <select value={copyFrom} onChange={e => setCopyFrom(e.target.value)} aria-label="Copiar gastos de">
+                  <option value="">Ninguém</option>
+                  {people.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+              {copyFrom && (
+                <>
+                  <div role="group" aria-label="O que copiar" style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    {COPY_MODES.map(m => (
+                      <button key={m.key} type="button" aria-pressed={copyMode === m.key}
+                        className="chip" onClick={() => setCopyMode(m.key)}>{m.label}</button>
+                    ))}
+                  </div>
+                  <span className="hint">
+                    {(n => (n === 0 ? 'Nenhum gasto desse tipo para copiar.' : `${n === 1 ? '1 gasto vai' : `${n} gastos vão`} ser copiado${n === 1 ? '' : 's'} para a pessoa nova.`))(copyCount(copyFrom, copyMode))}
+                    {' '}A divisão com outras pessoas não é copiada.
+                  </span>
+                </>
+              )}
+            </div>
+          )}
         </form>
       )}
     </section>

@@ -9,7 +9,7 @@ import { BRAND } from '../lib/brand';
 import { PALETTES, AUTO_PALETTE, DEFAULT_PALETTE, resolvePaletteKey, paletteVars, writeCachedPalette, systemPrefersDark } from '../lib/theme';
 import {
   DEFAULT_CATEGORY, money, monthLabel, capitalize, currentMonth, shiftMonth, monthsLaterDate, isRecurring, isPaidIn,
-  isInvoicePaid, parseDueDay, sumAmounts, buildMonthBills, isPayee, DEFAULT_GROUP, groupOf, parseTarget, methodLabel, splitAmount, splitByWeights, purchasePlan, entriesInScope, dueDateIn, entryInMonth, cardFinder, entryMonthOf, invoiceName, chargeDateIn,
+  isInvoicePaid, parseDueDay, sumAmounts, buildMonthBills, isPayee, DEFAULT_GROUP, groupOf, parseTarget, methodLabel, splitAmount, splitByWeights, purchasePlan, entriesInScope, dueDateIn, entryInMonth, cardFinder, entryMonthOf, invoiceName, chargeDateIn, entriesToCopy,
 } from '../lib/ledger';
 import { APP_CSS } from './appStyles';
 import { Toast } from './ui';
@@ -263,9 +263,35 @@ export default function ExtratoApp({ spacesApi }) {
     setToast({ text: `Você entrou na lista como “${name}”. Dá para trocar o nome em Pessoas.` });
   }
 
-  function addPerson(name, salary) {
+  // `copy` ({ from, mode }): copia para a pessoa nova os gastos de outra (ver
+  // entriesToCopy). As cópias são da pessoa nova, sem a divisão da original, e
+  // cada compra parcelada ganha um vínculo próprio entre as parcelas copiadas.
+  function copyCount(from, mode) {
+    return ['cardTransactions', 'otherExpenses'].reduce((n, coll) => n + entriesToCopy(entriesOf(coll), from, mode, cardOf).length, 0);
+  }
+  function addPerson(name, salary, copy) {
     if (!name.trim()) return;
-    write(store.set('people', newId(), { name, salary, order: nextOrder(people) }));
+    const personId = newId();
+    write(store.set('people', personId, { name, salary, order: nextOrder(people) }));
+    if (!copy?.from) return;
+    const groupIds = new Map();
+    const newGroup = g => { if (!groupIds.has(g)) groupIds.set(g, newId()); return groupIds.get(g); };
+    let copied = 0;
+    for (const coll of ['cardTransactions', 'otherExpenses']) {
+      const items = entriesToCopy(entriesOf(coll), copy.from, copy.mode, cardOf).map(x => {
+        const { id: _id, coll: _c, splitGroupId: _s, splitCount: _n, ...rest } = x;
+        return {
+          ...rest, id: newId(), personId, createdBy: user?.uid,
+          ...(rest.installmentGroupId ? { installmentGroupId: newGroup(rest.installmentGroupId) } : {}),
+        };
+      });
+      if (items.length) write(store.setMany(coll, items));
+      copied += items.length;
+    }
+    const fromName = people.find(p => p.id === copy.from)?.name || 'a outra pessoa';
+    setToast({ text: copied === 0
+      ? `${name} entrou na lista. ${fromName} não tinha gastos desse tipo para copiar.`
+      : `${name} entrou na lista, com ${copied === 1 ? '1 gasto copiado' : `${copied} gastos copiados`} de ${fromName}.` });
   }
   function removePerson(id) {
     write(store.removeMany([
@@ -769,7 +795,7 @@ export default function ExtratoApp({ spacesApi }) {
   const peopleSection = (show('people') || people.length === 0) && (
     <div id="sec-people" data-nav="sec-people" style={{ scrollMarginTop: '1rem' }}>
       <PeopleSection
-        people={people} onAdd={addPerson} onRemove={removePerson} onSalary={updateSalary} personColor={personColor} readOnly={readOnly}
+        people={people} onAdd={addPerson} copyCount={copyCount} onRemove={removePerson} onSalary={updateSalary} personColor={personColor} readOnly={readOnly}
         meId={user?.uid} memberLabel={memberLabel} shared={(space?.members?.length || 0) > 1}
         onLinkMe={!readOnly && !myPerson ? linkMeToPerson : null}
         entryCount={id => cardTransactions.filter(t => t.personId === id).length + otherExpenses.filter(t => t.personId === id).length}
