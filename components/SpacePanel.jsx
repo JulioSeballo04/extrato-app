@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { Copy, Check, X, Plus, Send } from 'lucide-react';
 import { formatCode, ROLES, spaceDisplayName } from '../lib/spaces';
+import ImportFromSpace from './ImportFromSpace';
 import { inviteUrl } from '../lib/invite';
 import { BRAND } from '../lib/brand';
 
@@ -19,7 +20,7 @@ function messageFor(err) {
 }
 
 // Painel do espaço ativo: membros, convites, entrar com código, criar, sair e apagar.
-export default function SpacePanel({ spacesApi, userId, onClose, onJoined }) {
+export default function SpacePanel({ spacesApi, userId, data, canEdit, onClose, onJoined }) {
   const { active: space, spaces, homeSpaceId } = spacesApi;
   const isOwner = space?.ownerId === userId;
   const isHome = space?.id === homeSpaceId;
@@ -198,6 +199,10 @@ export default function SpacePanel({ spacesApi, userId, onClose, onJoined }) {
           {spaces.length > 1 && <p style={hint}>Troque de espaço pelo seletor no topo da tela.</p>}
         </form>
       </div>
+
+      {canEdit && spaces.length > 1 && data && (
+        <ImportFromSpace space={space} spaces={spaces} userId={userId} target={data} />
+      )}
 
       {!isHome && (
         <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--border)', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
