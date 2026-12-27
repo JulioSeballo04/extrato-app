@@ -874,7 +874,7 @@ export default function ExtratoApp({ spacesApi }) {
           />
         )}
         {openPanel === 'space' && (
-          <SpacePanel spacesApi={spacesApi} userId={user?.uid} onClose={() => setOpenPanel(null)}
+          <SpacePanel spacesApi={spacesApi} userId={user?.uid} data={data} canEdit={!readOnly} onClose={() => setOpenPanel(null)}
             onJoined={name => setToast({ text: `Você entrou em “${name}”.` })} />
         )}
         {openPanel === 'account' && (
